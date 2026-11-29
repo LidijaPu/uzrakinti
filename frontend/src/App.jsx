@@ -709,57 +709,57 @@ function App() {
     return room?.ageLimit ?? 12
   }
 
-  function roomImage(room, index) {
+  function roomImage(room) {
     const name = (room.name || '').toLowerCase()
 
     const specificRooms = [
       {
         match: ['alchemiko laboratorija', 'alchemik'],
-        url: 'https://images.openai.com/static-rsc-4/dGGoHqYM5nITwuvkBE8tr-JfaVMEbwOgujdR07JPnkKen7SYkkT4vWd5dVXp31FXYCSFoe0iROHXeFDlwFsrE7hC9kW5oaCTeK5qloiSBxgwZY4844iDyrW7JgwI8uWaRuofMPLzI2toH9bqaToPraz2-BcIJOo4ttu4REO9A1CeD85xisxFJXK_27wEmugZ?purpose=fullsize',
+        url: '/rooms/alchemikas.jpg',
       },
       {
         match: ['burtininko bokštas'],
-        url: 'https://images.unsplash.com/photo-1514539079130-25950c84af65?auto=format&fit=crop&w=1000&q=85',
+        url: '/rooms/burtininko-bokstas.jpg',
       },
       {
         match: ['laiko mašina'],
-        url: 'https://images.unsplash.com/photo-1507668077129-56e32842fceb?auto=format&fit=crop&w=1000&q=85',
+        url: '/rooms/laiko-masina.jpg',
       },
       {
         match: ['banko apiplėšimas'],
-        url: 'https://images.openai.com/static-rsc-4/VR9futOk3Q8e1--K71Xcg3gTrHyWSJ0odVo72FHTVc8WnOr18FCWh4ZXYvrykLq3che6o4dDlqdQkhnLeeJUl-GZkp_6xfBrRiRvSnowhEyv4Z1SaKce21E0Hz9ruSSWZB-ySqfOxGflTJ__4D8Njd6CutmsU4Y_-diUSbuinEx3NetSB4J2AMXyfcynJPxZ?purpose=fullsize',
+        url: '/rooms/bankas.jpg',
       },
       {
         match: ['dingęs rankraštis'],
-        url: 'https://images.openai.com/static-rsc-4/OyD0IA4bCsTw4_mRZ4FoKzM0q7dBGcc1jHkp9spydZJxk3oW26WMntoz_m6pmn5XsWAmjuYzGMmg2uHE_28GfHbvXsYSt9mooHAQfMuprhm--KWIrzo1BObG3gOBk9NUoq6W_tRH6oXYf4v37SxebARbrnboLa37kwDx6fZ67mw5i366u6cBhoVBM-59s6Rm?purpose=fullsize',
+        url: '/rooms/rankrastis.jpg',
       },
       {
         match: ['faraono kapas'],
-        url: 'https://images.openai.com/static-rsc-4/YQeEoLUAkjpW74-sLL1WGXG67tPZv-6iJ370tL4L1BxKP7jgPOaVP3PcqHN_OYtXoby4ryUWapyp200DbMD4Fw-KscOgL10Krwn2WKPJQT9iCtP1gqL6r7fMdqqzhWuIPwNl3X5vGExw0q_fXEyCkm_MkSPu0n9S9CQwDZt6z2eY2kD0LfoQLOrZGP_L9FPP?purpose=fullsize',
+        url: '/rooms/faraonas.jpg',
       },
       {
         match: ['kosminė stotis gaia'],
-        url: 'https://images.openai.com/static-rsc-4/cztGN8yRqfqY7qwqOfmC4Z8xSFordNv4ybe-Yc13fkFjuNcJ3ZHL8tdUOCod9Jstv1v_9xrJay8pX1SAYAtszm9l_D5jxox13uVatocsrEJ7NnGf7swI4Lwz8pxAkOGm6cRk82Cgz8GtC9w1TL1Ughk0JO676sZAzfTWuOW7N-4J2ILtTK3_mRnmCh7TYUnI?purpose=fullsize',
+        url: '/rooms/kosmine-stotis.jpg',
       },
       {
         match: ['piratų lobis'],
-        url: 'https://images.openai.com/static-rsc-4/9hW8aWzaXE0iF25TKlTTe4E4JUVIK-A2LK0XfP7nHAQNlhy_oPBKyK9j6eef4XP6C9r4A9PBFXN7_NoeR9YqVjvc9cbAa6I3LGUVdBaNniF_WsvZ-nbDtPJrnSHYAIWGbX5YBuifieBMG1XPh-6Pyhp2jJAJzv0qm1G_LZZ3tA-l7e6MFgjeNgVhziEuoE7n?purpose=fullsize',
+        url: '/rooms/piratai.jpg',
       },
       {
         match: ['siaubo ligoninė'],
-        url: 'https://images.openai.com/static-rsc-4/uqoFVdxRoF0xTh53iGsM05cxaUi5Mo2cQ_cH2P9PgZkLph08i4t7TPJsgf6wa5bNLPnb58h8n3t--hcApyUftRoaHAveya5eor5tdvS-bXruvVgkezdWEYh2mIqT69c9RWguz9Y49BL7Otrvv5nFCCNXFqN61OrQNU2StNaAzQgIM0UuWx4EEe_mJl_vdQ3y?purpose=fullsize',
+        url: '/rooms/ligonine.jpg',
       },
       {
         match: ['sovietinis bunkeris'],
-        url: 'https://images.openai.com/static-rsc-4/8h05F1j9g9d9coQh0C7ZmGiAn1gYUOR_QY92Ljvq8Q54VF4i4pPZaLvkZO5-tQDMsdINT6GN1p0DwB0HIY7OUy6LNumbBeT5y1fujZYYkbFPmzelU12LuDXtmxc6UNtCoeQtm2_2xY0qN979bbJlBKH4KjKwm-kM3Tv70uZR0yCRb1O11NbbT_HwW5PLz91F?purpose=fullsize',
+        url: '/rooms/bunkeris.jpg',
       },
       {
         match: ['zombių laboratorija'],
-        url: 'https://images.openai.com/static-rsc-4/W5fNF_PDJX9th4C2mu9lE2IHQfW23VH7olFkSIcHi2rNge7u_DDvG59WQhJKzS7gsu9guJV5SGFnWm3yJ2NHlP5uPAW4Rc8YO3uyHlNoRj5v79WQwAQMx2QaOYdatVbEWtSwjvx8KaW9gd2UClPLlviIpUUE_Q-aoUjq595eSSN2maDVy1UsM9eEAgRiCGFd?purpose=fullsize',
+        url: '/rooms/zombiai.jpg',
       },
       {
         match: ['šerloko kabinetas'],
-        url: 'https://images.openai.com/static-rsc-4/UAAmSP09-TWItTA9E1DWQAl5aCApfm0pxvLHRUWTqlEbMRNjzaCfL6GkXtYjkiIuPSNOTGOQmKIo1lzfVdktyQ81EFNHrif2y5kixYXvKfQbvXSsabOptFa59OAuhh1XiVgO8puYklMaQ8AGuHLbvhpPbpCwkMrXMfH8zm9Kike226jW8QkNnmf9P84jQLN5?purpose=fullsize',
+        url: '/rooms/serlokas.jpg',
       },
     ]
 
@@ -769,14 +769,8 @@ function App() {
 
     if (found) return found.url
 
-    const fallbackImages = [
-      'https://images.unsplash.com/photo-1511497584788-876760111969?auto=format&fit=crop&w=1000&q=85',
-      'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=1000&q=85',
-      'https://images.unsplash.com/photo-1533158307587-828f0a76ef46?auto=format&fit=crop&w=1000&q=85',
-      'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=1000&q=85',
-    ]
-
-    return fallbackImages[index % fallbackImages.length]
+    // kambariams be savo nuotraukos (pvz., naujai sukurtiems per admin panelę)
+    return '/rooms/numatytasis.jpg'
   }
 
   const calendarYear = calendarMonth.getFullYear()
@@ -1002,11 +996,11 @@ function App() {
               <p className="empty">Kambarių kol kas nėra arba nepavyko jų įkelti.</p>
             ) : (
               <div className="room-grid">
-                {filteredRooms.map((room, idx) => (
+                {filteredRooms.map(room => (
                   <article className="room-card" key={room.id}>
                     <div className="room-image">
                       <img
-                        src={roomImage(room, idx)}
+                        src={roomImage(room)}
                         alt={`Kambario „${room.name}“ nuotrauka`}
                         onError={event => {
                           event.currentTarget.style.display = 'none'
