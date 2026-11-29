@@ -20,6 +20,10 @@ function App() {
   const [email, setEmail] = useState('zaidejas@uzrakinti.lt')
   const [password, setPassword] = useState('demo123')
   const [message, setMessage] = useState('')
+  const [authMode, setAuthMode] = useState('login') // 'login' | 'register'
+  const [registerForm, setRegisterForm] = useState({
+    firstName: '', lastName: '', birthYear: '', email: '', password: '', password2: '',
+  })
   const [loading, setLoading] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [selectedSlot, setSelectedSlot] = useState(null)
@@ -482,45 +486,94 @@ function App() {
     return () => clearInterval(timer)
   }, [activeGame, gameDetails?.live?.status])
 
-  async function login(event) {
+  // Bendras prisijungimas: naudojamas ir prisijungimo formoje, ir iškart po registracijos
+  async function signIn(loginEmail, loginPassword) {
+    const data = await request(
+      '/auth/login',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email: loginEmail, password: loginPassword }),
+      },
+      ''
+    )
+    return data
+  }
+
+  async function register(event) {
     event.preventDefault()
+    const f = registerForm
+    if (f.password.length < 6) {
+      setMessage('Slaptažodis turi būti bent 6 simbolių.')
+      return
+    }
+    if (f.password !== f.password2) {
+      setMessage('Slaptažodžiai nesutampa.')
+      return
+    }
     setLoading(true)
     setMessage('')
-
     try {
-      const data = await request(
-        '/auth/login',
+      // POST /auth/register – unikalus indeksas ant email neleidžia dviejų paskyrų tuo pačiu paštu (409)
+      await request(
+        '/auth/register',
         {
           method: 'POST',
-          body: JSON.stringify({ email, password }),
+          body: JSON.stringify({
+            firstName: f.firstName.trim(),
+            lastName: f.lastName.trim(),
+            birthYear: Number(f.birthYear),
+            email: f.email.trim(),
+            password: f.password,
+          }),
         },
         ''
       )
-
-      localStorage.setItem('token', data.token)
-      setToken(data.token)
-
-      // Rolę visada grąžina backend'as (player, gameMaster, manager, admin)
-      const type = data.user.type
-      setUserRole(type)
-      localStorage.setItem('role', type)
-      // Rezervacijas užkraus useEffect([token, userRole]) – čia token'as dar senas
-
-      setMessage(`Sveiki, ${data.user?.firstName || 'prisijungę'}!`)
-      
-      if (type === 'admin') {
-        setPage('admin')
-      } else if (type === 'gameMaster') {
-        setPage('gamemaster')
-      } else {
-        setPage('bookings')
-      }
+      setEmail(f.email.trim())
+      setPassword(f.password)
+      await finishLogin(await signIn(f.email.trim(), f.password))
+      setRegisterForm({ firstName: '', lastName: '', birthYear: '', email: '', password: '', password2: '' })
+      setAuthMode('login')
+      setMessage(`Paskyra sukurta. Sveiki, ${f.firstName.trim()}!`)
     } catch (error) {
       setMessage(error.message)
     } finally {
       setLoading(false)
     }
   }
+
+  async function login(event) {
+    event.preventDefault()
+    setLoading(true)
+    setMessage('')
+
+    try {
+      const data = await signIn(email, password)
+      await finishLogin(data)
+      setMessage(`Sveiki, ${data.user?.firstName || 'prisijungę'}!`)
+    } catch (error) {
+      setMessage(error.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function finishLogin(data) {
+    localStorage.setItem('token', data.token)
+    setToken(data.token)
+    // Rolę visada grąžina backend'as (player, gameMaster, manager, admin)
+    const type = data.user.type
+    setUserRole(type)
+    localStorage.setItem('role', type)
+    // Rezervacijas užkraus useEffect([token, userRole]) – čia token'as dar senas
+    if (type === 'admin') {
+      setPage('admin')
+    } else if (type === 'gameMaster') {
+      setPage('gamemaster')
+    } else {
+      setPage('bookings')
+    }
+  }
+
 
   async function logout() {
     try {
@@ -868,7 +921,7 @@ function App() {
               className={page === 'login' ? 'nav-button active' : 'nav-button'}
               onClick={() => setPage('login')}
             >
-              <span>🔑</span> Prisijungti
+              <span>🔑</span> Prisijungti / Registruotis
             </button>
           )}
         </nav>
@@ -899,7 +952,7 @@ function App() {
               {page === 'admin' && 'Valdymo skydas'}
               {page === 'gamemaster' && 'Vedėjo panelė'}
               {page === 'leaderboards' && 'Geriausi rezultatai'}
-              {page === 'login' && 'Prisijungimas'}
+              {page === 'login' && (authMode === 'register' ? 'Registracija' : 'Prisijungimas')}
             </h1>
           </div>
           <div className="topbar-status">
@@ -920,7 +973,78 @@ function App() {
           </div>
         )}
 
-        {page === 'login' && !token && (
+        {page === 'login' && !token && authMode === 'register' && (
+          <section>
+            <div className="login-card">
+              <div className="login-icon">📝</div>
+              <h2>Registracija</h2>
+              <p>Susikurkite žaidėjo paskyrą ir rezervuokite kambarius.</p>
+              <form onSubmit={register}>
+                <label htmlFor="reg-first">Vardas</label>
+                <input
+                  id="reg-first"
+                  value={registerForm.firstName}
+                  onChange={event => setRegisterForm({ ...registerForm, firstName: event.target.value })}
+                  required
+                />
+                <label htmlFor="reg-last">Pavardė</label>
+                <input
+                  id="reg-last"
+                  value={registerForm.lastName}
+                  onChange={event => setRegisterForm({ ...registerForm, lastName: event.target.value })}
+                  required
+                />
+                <label htmlFor="reg-year">Gimimo metai</label>
+                <input
+                  id="reg-year"
+                  type="number"
+                  min="1900"
+                  max={new Date().getFullYear()}
+                  value={registerForm.birthYear}
+                  onChange={event => setRegisterForm({ ...registerForm, birthYear: event.target.value })}
+                  required
+                />
+                <label htmlFor="reg-email">El. paštas</label>
+                <input
+                  id="reg-email"
+                  type="email"
+                  value={registerForm.email}
+                  onChange={event => setRegisterForm({ ...registerForm, email: event.target.value })}
+                  required
+                />
+                <label htmlFor="reg-pass">Slaptažodis (bent 6 simboliai)</label>
+                <input
+                  id="reg-pass"
+                  type="password"
+                  minLength={6}
+                  value={registerForm.password}
+                  onChange={event => setRegisterForm({ ...registerForm, password: event.target.value })}
+                  required
+                />
+                <label htmlFor="reg-pass2">Pakartokite slaptažodį</label>
+                <input
+                  id="reg-pass2"
+                  type="password"
+                  value={registerForm.password2}
+                  onChange={event => setRegisterForm({ ...registerForm, password2: event.target.value })}
+                  required
+                />
+                <button className="primary-button full-button" disabled={loading}>
+                  {loading ? 'Kuriama paskyra...' : 'Registruotis'}
+                </button>
+              </form>
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => { setAuthMode('login'); setMessage('') }}
+              >
+                Jau turite paskyrą? Prisijunkite
+              </button>
+            </div>
+          </section>
+        )}
+
+        {page === 'login' && !token && authMode === 'login' && (
           <section>
             <div className="login-card">
               <div className="login-icon">🔑</div>
@@ -950,6 +1074,13 @@ function App() {
                   {loading ? 'Jungiamasi...' : 'Prisijungti'}
                 </button>
               </form>
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => { setAuthMode('register'); setMessage('') }}
+              >
+                Neturite paskyros? Registruokitės
+              </button>
               <small>Vartotojas: zaidejas@uzrakinti.lt / demo123<br/>Administratorius: admin@uzrakinti.lt<br/>Vedėjas: gm@uzrakinti.lt</small>
             </div>
           </section>

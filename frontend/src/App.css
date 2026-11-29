@@ -934,3 +934,17 @@ td {
 .hint-row button {
   padding: 6px 10px;
 }
+
+/* Perjungimas tarp prisijungimo ir registracijos */
+.link-button {
+  display: block;
+  width: 100%;
+  margin: 14px 0 6px;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--accent-light, #a5b4fc);
+  cursor: pointer;
+  text-decoration: underline;
+  font: inherit;
+}
