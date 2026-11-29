@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import './App.css'
 
-const API = 'http://localhost:8000'
+const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 
 function App() {
   const [page, setPage] = useState('rooms')
@@ -16,7 +16,7 @@ function App() {
   const [cityFilter, setCityFilter] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [token, setToken] = useState(localStorage.getItem('token') || '')
-  const [userRole, setUserRole] = useState(localStorage.getItem('role') || 'user')
+  const [userRole, setUserRole] = useState(localStorage.getItem('role') || 'player')
   const [email, setEmail] = useState('zaidejas@uzrakinti.lt')
   const [password, setPassword] = useState('demo123')
   const [message, setMessage] = useState('')
@@ -25,8 +25,9 @@ function App() {
   const [selectedSlot, setSelectedSlot] = useState(null)
   const [successBooking, setSuccessBooking] = useState(null)
   
-  // Geriausių dienos žaidėjų būsena
+  // „Be užuominų“ lygos būsena
   const [leaderboardData, setLeaderboardData] = useState([])
+  const [leaderboardMode, setLeaderboardMode] = useState('all') // 'all' | 'nohints'
 
   // Game Master / Vedėjo būsenos
   const [todayGames, setTodayGames] = useState([])
@@ -38,6 +39,7 @@ function App() {
   const [locations, setLocations] = useState([])
   const [showRoomForm, setShowRoomForm] = useState(false)
   const [editingRoom, setEditingRoom] = useState(null)
+  const [hintsLoaded, setHintsLoaded] = useState(true) // redaguojant – ar pavyko gauti esamas užuominas
   const [adminRooms, setAdminRooms] = useState([])
 
   // Filialų (Locations) valdymas adminui
@@ -93,41 +95,21 @@ function App() {
 
   async function loadRooms(query = '', city = '') {
     try {
-      let endpoint = '/rooms?'
-      const params = new URLSearchParams()
-      if (query.trim()) params.append('q', query)
-      if (city) params.append('city', city)
+      // Pilni kambarių duomenys (kaina, filialas, amžiaus riba) – iš MongoDB per /rooms
+      const data = await request(city ? `/rooms?city=${encodeURIComponent(city)}` : '/rooms')
+      const list = Array.isArray(data) ? data : []
 
-      if (query.trim()) {
-        endpoint = `/search/rooms?${params.toString()}`
-      } else if (city) {
-        endpoint = `/rooms?city=${encodeURIComponent(city)}`
+      if (!query.trim()) {
+        setRooms(list)
+        return
       }
 
-      // Gauname ir paieškos rezultatus, ir visus kambarius (dėl kainų užtikrinimo)
-      const [searchData, allRoomsData] = await Promise.all([
-        request(endpoint),
-        request('/rooms').catch(() => [])
-      ])
-
-      const rawList = Array.isArray(searchData) ? searchData : (Array.isArray(searchData.hits) ? searchData.hits : [])
-      const allRooms = Array.isArray(allRoomsData) ? allRoomsData : []
-
-      // Sujungiame, kad kiekvienas kambarys tikrai turėtų kainą ir kitus duomenis iš bazės
-      const roomList = rawList.map(item => {
-        const fullRoom = allRooms.find(r => r.id === item.id || r.id === item._id || r.name === item.name)
-        return {
-          ...item,
-          id: item.id || item._id,
-          pricePerPlayer: item.pricePerPlayer ?? fullRoom?.pricePerPlayer ?? 15,
-          minPlayers: item.minPlayers ?? fullRoom?.minPlayers ?? 2,
-          maxPlayers: item.maxPlayers ?? fullRoom?.maxPlayers ?? 6,
-          durationMin: item.durationMin ?? fullRoom?.durationMin ?? 60,
-          theme: item.theme ?? fullRoom?.theme ?? 'Adventure'
-        }
-      })
-
-      setRooms(roomList)
+      // Pilno teksto paieška – ElasticSearch; iš jo imame tik ID ir rikiavimą pagal tinkamumą
+      const params = new URLSearchParams({ q: query.trim() })
+      if (city) params.append('city', city)
+      const result = await request(`/search/rooms?${params}`)
+      const byId = new Map(list.map(room => [room.id, room]))
+      setRooms((result.hits || []).map(hit => byId.get(hit.id)).filter(Boolean))
     } catch (error) {
       setMessage(error.message)
     }
@@ -191,13 +173,13 @@ function App() {
     }
   }
 
-  // --- Geriausių dienos žaidėjų užkrovimas ---
-  async function loadLeaderboard() {
+  // --- Lyderių lentelės: visi rezultatai arba „be užuominų“ lyga ---
+  async function loadLeaderboard(mode = leaderboardMode) {
     try {
-      const data = await request('/leaderboards/no-hints')
+      const data = await request(mode === 'nohints' ? '/leaderboards/no-hints' : '/leaderboards/all')
       setLeaderboardData(Array.isArray(data) ? data : [])
     } catch (error) {
-      console.error('Nepavyko užkrauti geriausių dienos žaidėjų:', error)
+      console.error('Nepavyko užkrauti lyderių lentelės:', error)
     }
   }
 
@@ -279,12 +261,13 @@ function App() {
       pricePerPlayer: 15,
       tags: '',
       slotTimes: '10:00, 11:30, 13:00, 14:30, 16:00, 17:30, 19:00, 20:30',
-      hints: [],
+      hints: [{ text: '', penaltySec: 120 }],
     })
+    setHintsLoaded(true)
     setShowRoomForm(true)
   }
 
-  function openEditRoomForm(room) {
+  async function openEditRoomForm(room) {
     setEditingRoom(room)
     setRoomForm({
       locationId: room.locationId || locations[0]?.id || '',
@@ -299,9 +282,47 @@ function App() {
       pricePerPlayer: room.pricePerPlayer ?? 15,
       tags: (room.tags || []).join(', '),
       slotTimes: (room.slotTimes || []).join(', '),
-      hints: room.hints || [],
+      hints: [],
     })
+    setHintsLoaded(false)
     setShowRoomForm(true)
+
+    // GET /rooms užuominų negrąžina (jos slaptos žaidėjams) – pilną kambarį imam iš admin endpoint'o
+    try {
+      const full = await request(`/admin/rooms/${room.id}`)
+      setRoomForm(prev => ({
+        ...prev,
+        hints: (full.hints || []).map(h => ({ text: h.text, penaltySec: h.penaltySec ?? 120 })),
+      }))
+      setHintsLoaded(true)
+    } catch (error) {
+      setMessage('Nepavyko gauti kambario užuominų: ' + error.message)
+    }
+  }
+
+  function updateHint(index, field, value) {
+    setRoomForm(prev => ({
+      ...prev,
+      hints: prev.hints.map((h, i) => (i === index ? { ...h, [field]: value } : h)),
+    }))
+  }
+
+  function addHint() {
+    setRoomForm(prev => ({ ...prev, hints: [...prev.hints, { text: '', penaltySec: 120 }] }))
+  }
+
+  function removeHint(index) {
+    setRoomForm(prev => ({ ...prev, hints: prev.hints.filter((_, i) => i !== index) }))
+  }
+
+  function moveHint(index, delta) {
+    setRoomForm(prev => {
+      const hints = [...prev.hints]
+      const target = index + delta
+      if (target < 0 || target >= hints.length) return prev
+      ;[hints[index], hints[target]] = [hints[target], hints[index]]
+      return { ...prev, hints }
+    })
   }
 
   async function saveRoom(event) {
@@ -314,7 +335,9 @@ function App() {
         if (Array.isArray(locs) && locs.length > 0) {
           locId = locs[0].id
         }
-      } catch (e) {}
+      } catch {
+        // filialų nepavyko gauti – backend grąžins aiškią klaidą
+      }
     }
 
     const data = {
@@ -329,6 +352,13 @@ function App() {
       tags: roomForm.tags.split(',').map(x => x.trim()).filter(Boolean),
       slotTimes: roomForm.slotTimes.split(',').map(x => x.trim()).filter(Boolean),
     }
+
+    // Užuominos: tuščias praleidžiam, eilės numeris = vieta sąraše (backend'as sukuria hintId = h{order})
+    data.hints = roomForm.hints
+      .filter(h => h.text.trim())
+      .map((h, i) => ({ order: i + 1, text: h.text.trim(), penaltySec: Number(h.penaltySec) || 120 }))
+    // Jei redaguojant esamų užuominų gauti nepavyko – jų nesiunčiam, kitaip PATCH jas ištrintų
+    if (editingRoom && !hintsLoaded) delete data.hints
 
     if (!data.name.trim()) {
       setMessage('Įrašykite kambario pavadinimą.')
@@ -353,7 +383,7 @@ function App() {
       setShowRoomForm(false)
       setEditingRoom(null)
       await loadAdminRooms()
-      await loadRooms()
+      await loadRooms(searchQuery, cityFilter)
       setMessage(editingRoom ? 'Kambarys sėkmingai atnaujintas!' : 'Naujas kambarys pridėtas!')
     } catch (error) {
       setMessage(error.message)
@@ -368,7 +398,7 @@ function App() {
     try {
       await request(`/admin/rooms/${room.id}`, { method: 'DELETE' })
       await loadAdminRooms()
-      await loadRooms()
+      await loadRooms(searchQuery, cityFilter)
       setMessage('Kambarys sėkmingai išjungtas.')
     } catch (error) {
       setMessage(error.message)
@@ -402,19 +432,21 @@ function App() {
   }
 
   useEffect(() => {
-    loadRooms()
     loadLocations()
   }, [])
 
+  // Paieška: laukiam 300 ms po paskutinio klavišo, kad ES ir ClickHouse
+  // negautų atskiros užklausos kiekvienai raidei
   useEffect(() => {
-    if (token) {
-      if (userRole === 'admin') loadBookings()
-      if (userRole === 'gameMaster') loadTodayGames()
-    } else {
-      setBookings([])
-      setAllBookings([])
-      setTodayGames([])
-    }
+    const timer = setTimeout(() => loadRooms(searchQuery, cityFilter), 300)
+    return () => clearTimeout(timer)
+  }, [searchQuery, cityFilter])
+
+  // Rezervacijos kraunamos pasikeitus token'ui ar rolei (prisijungus, perkrovus puslapį)
+  useEffect(() => {
+    if (!token) return
+    if (userRole === 'gameMaster') loadTodayGames()
+    else loadBookings() // admin → /bookings/all, kiti → /bookings/mine
   }, [token, userRole])
 
   useEffect(() => {
@@ -426,9 +458,9 @@ function App() {
       loadTodayGames()
     }
     if (page === 'leaderboards') {
-      loadLeaderboard()
+      loadLeaderboard(leaderboardMode)
     }
-  }, [page, token])
+  }, [page, token, leaderboardMode])
 
   // Automatinis žaidimo laiko skaičiavimas vedėjo panelei
   useEffect(() => {
@@ -468,13 +500,11 @@ function App() {
       localStorage.setItem('token', data.token)
       setToken(data.token)
 
-      const type = data.user?.type || (email.toLowerCase().includes('admin') ? 'admin' : email.toLowerCase().includes('gm') || email.toLowerCase().includes('master') || email.toLowerCase().includes('staff') ? 'gameMaster' : 'player')
-      
+      // Rolę visada grąžina backend'as (player, gameMaster, manager, admin)
+      const type = data.user.type
       setUserRole(type)
       localStorage.setItem('role', type)
-
-      // AUTOMATIŠKAI UŽKRAuname rezervacijas iškart po sėkmingo prisijungimo!
-      await loadBookings()
+      // Rezervacijas užkraus useEffect([token, userRole]) – čia token'as dar senas
 
       setMessage(`Sveiki, ${data.user?.firstName || 'prisijungę'}!`)
       
@@ -504,7 +534,7 @@ function App() {
     localStorage.removeItem('token')
     localStorage.removeItem('role')
     setToken('')
-    setUserRole('user')
+    setUserRole('player')
     setBookings([])
     setAllBookings([])
     setTodayGames([])
@@ -675,7 +705,7 @@ function App() {
     })
   }
 
-  function displayAgeLimit(room, index) {
+  function displayAgeLimit(room) {
     return room?.ageLimit ?? 12
   }
 
@@ -836,7 +866,7 @@ function App() {
             className={page === 'leaderboards' ? 'nav-button active' : 'nav-button'}
             onClick={() => setPage('leaderboards')}
           >
-            <span>🏆</span> Geriausi dienos žaidėjai
+            <span>🏆</span> Geriausi rezultatai
           </button>
 
           {!token && (
@@ -852,7 +882,7 @@ function App() {
         <div className="sidebar-bottom">
           {token ? (
             <>
-              <p className="logged-in">● Prisijungta ({userRole === 'admin' ? 'Admin' : userRole === 'gameMaster' ? 'Vedėjas' : 'Vartotojas'})</p>
+              <p className="logged-in">● Prisijungta ({userRole === 'admin' ? 'Admin' : userRole === 'gameMaster' ? 'Vedėjas' : userRole === 'manager' ? 'Vadovas' : 'Žaidėjas'})</p>
               <button className="logout-button" onClick={logout}>
                 Atsijungti
               </button>
@@ -874,7 +904,7 @@ function App() {
               {page === 'bookings' && 'Rezervacijos'}
               {page === 'admin' && 'Valdymo skydas'}
               {page === 'gamemaster' && 'Vedėjo panelė'}
-              {page === 'leaderboards' && 'Geriausi dienos žaidėjai'}
+              {page === 'leaderboards' && 'Geriausi rezultatai'}
               {page === 'login' && 'Prisijungimas'}
             </h1>
           </div>
@@ -946,19 +976,13 @@ function App() {
                 type="text"
                 placeholder="Ieškoti kambario pagal pavadinimą..."
                 value={searchQuery}
-                onChange={event => {
-                  setSearchQuery(event.target.value)
-                  loadRooms(event.target.value, cityFilter)
-                }}
+                onChange={event => setSearchQuery(event.target.value)}
                 style={{ flex: 1, minWidth: '180px' }}
               />
 
               <select
                 value={cityFilter}
-                onChange={event => {
-                  setCityFilter(event.target.value)
-                  loadRooms(searchQuery, event.target.value)
-                }}
+                onChange={event => setCityFilter(event.target.value)}
               >
                 <option value="">Visi miestai / filialai</option>
                 {[...new Set(locations.map(l => l.city))].map(city => (
@@ -1049,7 +1073,7 @@ function App() {
               <span>👥 {selectedRoom.minPlayers}–{selectedRoom.maxPlayers} žaidėjai</span>
               <span>⏱ {selectedRoom.durationMin} min.</span>
               <span>⭐ Sudėtingumas: {selectedRoom.difficulty}</span>
-              <span>👤 Amžius: nuo {displayAgeLimit(selectedRoom, 0)} metų</span>
+              <span>👤 Amžius: nuo {displayAgeLimit(selectedRoom)} metų</span>
             </div>
 
             <div className="booking-box">
@@ -1151,9 +1175,28 @@ function App() {
           <section>
             <div className="section-intro">
               <div>
-                <h2>Geriausi dienos žaidėjai</h2>
-                <p>Komandos ir žaidėjai, ištrūkę greičiausiai ir be jokių užuominų.</p>
+                <h2>Geriausi rezultatai</h2>
+                <p>
+                  {leaderboardMode === 'nohints'
+                    ? 'Komandos, ištrūkusios greičiausiai be nė vienos užuominos (visų laikų rezultatai).'
+                    : 'Greičiausiai ištrūkusios komandos (visų laikų rezultatai). Prie laiko pridėtos baudos už užuominas.'}
+                </p>
               </div>
+            </div>
+
+            <div className="admin-tabs">
+              <button
+                className={leaderboardMode === 'all' ? 'admin-tab active' : 'admin-tab'}
+                onClick={() => setLeaderboardMode('all')}
+              >
+                🏆 Visi rezultatai
+              </button>
+              <button
+                className={leaderboardMode === 'nohints' ? 'admin-tab active' : 'admin-tab'}
+                onClick={() => setLeaderboardMode('nohints')}
+              >
+                🧠 Be užuominų
+              </button>
             </div>
 
             <div className="table-wrap">
@@ -1161,8 +1204,10 @@ function App() {
                 <thead>
                   <tr>
                     <th>Vieta</th>
-                    <th>Komanda / Žaidėjas</th>
+                    <th>Komanda</th>
+                    <th>Kambarys</th>
                     <th>Laikas</th>
+                    {leaderboardMode === 'all' && <th>Užuominos</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -1172,13 +1217,15 @@ function App() {
                         {row.place === 1 ? '🥇 1' : row.place === 2 ? '🥈 2' : row.place === 3 ? '🥉 3' : row.place}
                       </td>
                       <td>{row.team}</td>
+                      <td>{row.room}</td>
                       <td>{Math.floor(row.timeSec / 60)} min. {row.timeSec % 60} sek.</td>
+                      {leaderboardMode === 'all' && <td>{row.hints === 0 ? '—' : row.hints ?? '?'}</td>}
                     </tr>
                   ))}
                 </tbody>
               </table>
               {leaderboardData.length === 0 && (
-                <p className="empty">Geriausių dienos žaidėjų sąrašas kol kas tuščias.</p>
+                <p className="empty">Lyderių lentelė kol kas tuščia.</p>
               )}
             </div>
           </section>
@@ -1657,6 +1704,43 @@ function App() {
                       placeholder="10:00, 11:30, 13:00"
                       required
                     />
+
+                    <label>Užuominos (eilės tvarka – nuo švelniausios iki beveik atsakymo)</label>
+                    {!hintsLoaded ? (
+                      <p className="empty">Kraunamos užuominos...</p>
+                    ) : (
+                      <div className="hint-editor">
+                        {roomForm.hints.map((hint, index) => (
+                          <div className="hint-row" key={index}>
+                            <span className="hint-number">{index + 1}.</span>
+                            <input
+                              value={hint.text}
+                              onChange={event => updateHint(index, 'text', event.target.value)}
+                              placeholder="Užuominos tekstas"
+                            />
+                            <input
+                              type="number"
+                              min="0"
+                              step="30"
+                              title="Bauda sekundėmis"
+                              className="hint-penalty"
+                              value={hint.penaltySec}
+                              onChange={event => updateHint(index, 'penaltySec', event.target.value)}
+                            />
+                            <span className="hint-unit">s</span>
+                            <button type="button" className="secondary-button" title="Aukštyn"
+                              onClick={() => moveHint(index, -1)} disabled={index === 0}>↑</button>
+                            <button type="button" className="secondary-button" title="Žemyn"
+                              onClick={() => moveHint(index, 1)} disabled={index === roomForm.hints.length - 1}>↓</button>
+                            <button type="button" className="cancel-button" title="Pašalinti"
+                              onClick={() => removeHint(index)}>✕</button>
+                          </div>
+                        ))}
+                        <button type="button" className="secondary-button" onClick={addHint}>
+                          + Pridėti užuominą
+                        </button>
+                      </div>
+                    )}
 
                     <div className="room-form-actions">
                       <button type="submit" className="primary-button">
