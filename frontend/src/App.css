@@ -897,3 +897,40 @@ td {
 .login-hint p {
   color: #f1f5f9 !important;
 }
+/* Užuominų redaktorius admin formoje */
+.hint-editor {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.hint-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hint-row input {
+  margin: 0;
+}
+
+.hint-row input:not(.hint-penalty) {
+  flex: 1;
+}
+
+.hint-number {
+  min-width: 22px;
+  font-weight: bold;
+}
+
+.hint-penalty {
+  width: 80px;
+}
+
+.hint-unit {
+  opacity: 0.7;
+}
+
+.hint-row button {
+  padding: 6px 10px;
+}

@@ -36,6 +36,8 @@ class LocationPatch(BaseModel):
     name: str | None = None
     city: str | None = None
     address: str | None = None
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    lat: float | None = Field(default=None, ge=-90, le=90)
 
 
 class HintIn(BaseModel):
@@ -67,6 +69,9 @@ class RoomPatch(BaseModel):
     difficulty: int | None = Field(default=None, ge=1, le=5)
     minPlayers: int | None = None
     maxPlayers: int | None = Field(default=None, le=12)
+    durationMin: int | None = Field(default=None, ge=10)
+    ageLimit: int | None = Field(default=None, ge=0)
+    locationId: str | None = None
     pricePerPlayer: float | None = Field(default=None, gt=0)
     tags: list[str] | None = None
     slotTimes: list[str] | None = None
@@ -101,6 +106,9 @@ def create_location(body: LocationIn, user: dict = Depends(ADMIN)):
 @router.patch("/admin/locations/{location_id}", summary="Redaguoti filialą (persindeksuoja jo kambarius)")
 def update_location(location_id: str, body: LocationPatch, user: dict = Depends(ADMIN)):
     changes = body.model_dump(exclude_none=True)
+    lng, lat = changes.pop("lng", None), changes.pop("lat", None)
+    if lng is not None and lat is not None:
+        changes["geo"] = {"type": "Point", "coordinates": [lng, lat]}
     if not changes:
         raise HTTPException(400, "Nėra ką keisti")
     loc = db.locations.find_one_and_update({"_id": oid(location_id)}, {"$set": changes},
@@ -136,6 +144,15 @@ def create_room(body: RoomIn, user: dict = Depends(MANAGER)):
     return {"id": str(res.inserted_id), "slug": doc["slug"]}
 
 
+@router.get("/admin/rooms/{room_id}", summary="Pilna kambario informacija redagavimui (su užuominomis)")
+def get_room_admin(room_id: str, user: dict = Depends(MANAGER)):
+    room = db.rooms.find_one({"_id": oid(room_id)})
+    if not room:
+        raise HTTPException(404, "Kambarys nerastas")
+    room["hints"] = sorted(room.get("hints", []), key=lambda h: h["order"])
+    return serialize(room)
+
+
 @router.patch("/admin/rooms/{room_id}", summary="Redaguoti kambarį (+ ES sinchronizacija, cache invalidavimas)")
 def update_room(room_id: str, body: RoomPatch, user: dict = Depends(MANAGER)):
     changes = body.model_dump(exclude_none=True)
@@ -143,6 +160,10 @@ def update_room(room_id: str, body: RoomPatch, user: dict = Depends(MANAGER)):
         changes["hints"] = hints_doc(body.hints)
     if "name" in changes:
         changes["slug"] = slugify(changes["name"])
+    if "locationId" in changes:
+        changes["locationId"] = oid(changes["locationId"])
+        if not db.locations.find_one({"_id": changes["locationId"]}, {"_id": 1}):
+            raise HTTPException(404, "Filialas nerastas")
     if not changes:
         raise HTTPException(400, "Nėra ką keisti")
     try:
