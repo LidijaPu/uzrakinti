@@ -8,12 +8,14 @@ router = APIRouter(prefix="/leaderboards", tags=["leaderboards"])
 
 
 def record_result(room_id: str, team_id: str, final_time_sec: int, yyyymm: str, hints: int = 0) -> None:
-    """Kviečiama baigus žaidimą. LT – atnaujinti tik jei naujas laikas GERESNIS (mažesnis)."""
     r.zadd(f"lb:room:{room_id}", {team_id: final_time_sec}, lt=True)
+    
+    # Šis įrašo VISUS sėkmingus žaidimus į mėnesio geriausiųjų lentelę (su ar be užuominų)
     r.zadd(f"lb:month:{yyyymm}", {f"{team_id}|{room_id}": final_time_sec}, lt=True)
+    
+    # Šis įrašo tik tuos, kurie neturėjo jokių užuominų
     if hints == 0:
         r.zadd("lb:nohints", {f"{team_id}|{room_id}": final_time_sec}, lt=True)
-
 
 def _team_names(team_ids: list[str]) -> dict[str, str]:
     return {str(t["_id"]): t["name"] for t in
