@@ -16,7 +16,7 @@ from pymongo.errors import DuplicateKeyError
 from ..cache import invalidate
 from ..config import settings
 from ..db import db, r, run_transaction
-from ..deps import current_user
+from ..deps import current_user, require_role
 from ..events import log_event
 from ..utils import oid, serialize
 from .rooms import room_slots
@@ -159,4 +159,9 @@ def cancel(booking_id: str, user: dict = Depends(current_user)):
 @router.get("/mine", summary="Mano rezervacijos")
 def my_bookings(user: dict = Depends(current_user)):
     cur = db.bookings.find({"bookedBy": oid(user["userId"])}).sort("startAt", -1).limit(50)
+    return [serialize(b) for b in cur]
+
+@router.get("/all", summary="Visos rezervacijos (administratoriui)")
+def all_bookings(user: dict = Depends(require_role("admin"))):
+    cur = db.bookings.find().sort("startAt", -1).limit(500)
     return [serialize(b) for b in cur]
