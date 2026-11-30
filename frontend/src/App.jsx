@@ -20,6 +20,10 @@ function App() {
   const [email, setEmail] = useState('zaidejas@uzrakinti.lt')
   const [password, setPassword] = useState('demo123')
   const [message, setMessage] = useState('')
+  const [authMode, setAuthMode] = useState('login') // 'login' | 'register'
+  const [registerForm, setRegisterForm] = useState({
+    firstName: '', lastName: '', birthYear: '', email: '', password: '', password2: '',
+  })
   const [loading, setLoading] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [selectedSlot, setSelectedSlot] = useState(null)
@@ -482,45 +486,94 @@ function App() {
     return () => clearInterval(timer)
   }, [activeGame, gameDetails?.live?.status])
 
-  async function login(event) {
+  // Bendras prisijungimas: naudojamas ir prisijungimo formoje, ir iškart po registracijos
+  async function signIn(loginEmail, loginPassword) {
+    const data = await request(
+      '/auth/login',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email: loginEmail, password: loginPassword }),
+      },
+      ''
+    )
+    return data
+  }
+
+  async function register(event) {
     event.preventDefault()
+    const f = registerForm
+    if (f.password.length < 6) {
+      setMessage('Slaptažodis turi būti bent 6 simbolių.')
+      return
+    }
+    if (f.password !== f.password2) {
+      setMessage('Slaptažodžiai nesutampa.')
+      return
+    }
     setLoading(true)
     setMessage('')
-
     try {
-      const data = await request(
-        '/auth/login',
+      // POST /auth/register – unikalus indeksas ant email neleidžia dviejų paskyrų tuo pačiu paštu (409)
+      await request(
+        '/auth/register',
         {
           method: 'POST',
-          body: JSON.stringify({ email, password }),
+          body: JSON.stringify({
+            firstName: f.firstName.trim(),
+            lastName: f.lastName.trim(),
+            birthYear: Number(f.birthYear),
+            email: f.email.trim(),
+            password: f.password,
+          }),
         },
         ''
       )
-
-      localStorage.setItem('token', data.token)
-      setToken(data.token)
-
-      // Rolę visada grąžina backend'as (player, gameMaster, manager, admin)
-      const type = data.user.type
-      setUserRole(type)
-      localStorage.setItem('role', type)
-      // Rezervacijas užkraus useEffect([token, userRole]) – čia token'as dar senas
-
-      setMessage(`Sveiki, ${data.user?.firstName || 'prisijungę'}!`)
-      
-      if (type === 'admin') {
-        setPage('admin')
-      } else if (type === 'gameMaster') {
-        setPage('gamemaster')
-      } else {
-        setPage('bookings')
-      }
+      setEmail(f.email.trim())
+      setPassword(f.password)
+      await finishLogin(await signIn(f.email.trim(), f.password))
+      setRegisterForm({ firstName: '', lastName: '', birthYear: '', email: '', password: '', password2: '' })
+      setAuthMode('login')
+      setMessage(`Paskyra sukurta. Sveiki, ${f.firstName.trim()}!`)
     } catch (error) {
       setMessage(error.message)
     } finally {
       setLoading(false)
     }
   }
+
+  async function login(event) {
+    event.preventDefault()
+    setLoading(true)
+    setMessage('')
+
+    try {
+      const data = await signIn(email, password)
+      await finishLogin(data)
+      setMessage(`Sveiki, ${data.user?.firstName || 'prisijungę'}!`)
+    } catch (error) {
+      setMessage(error.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function finishLogin(data) {
+    localStorage.setItem('token', data.token)
+    setToken(data.token)
+    // Rolę visada grąžina backend'as (player, gameMaster, manager, admin)
+    const type = data.user.type
+    setUserRole(type)
+    localStorage.setItem('role', type)
+    // Rezervacijas užkraus useEffect([token, userRole]) – čia token'as dar senas
+    if (type === 'admin') {
+      setPage('admin')
+    } else if (type === 'gameMaster') {
+      setPage('gamemaster')
+    } else {
+      setPage('bookings')
+    }
+  }
+
 
   async function logout() {
     try {
@@ -709,57 +762,57 @@ function App() {
     return room?.ageLimit ?? 12
   }
 
-  function roomImage(room, index) {
+  function roomImage(room) {
     const name = (room.name || '').toLowerCase()
 
     const specificRooms = [
       {
         match: ['alchemiko laboratorija', 'alchemik'],
-        url: 'https://images.openai.com/static-rsc-4/dGGoHqYM5nITwuvkBE8tr-JfaVMEbwOgujdR07JPnkKen7SYkkT4vWd5dVXp31FXYCSFoe0iROHXeFDlwFsrE7hC9kW5oaCTeK5qloiSBxgwZY4844iDyrW7JgwI8uWaRuofMPLzI2toH9bqaToPraz2-BcIJOo4ttu4REO9A1CeD85xisxFJXK_27wEmugZ?purpose=fullsize',
+        url: '/rooms/alchemikas.jpg',
       },
       {
         match: ['burtininko bokštas'],
-        url: 'https://images.unsplash.com/photo-1514539079130-25950c84af65?auto=format&fit=crop&w=1000&q=85',
+        url: '/rooms/burtininko-bokstas.jpg',
       },
       {
         match: ['laiko mašina'],
-        url: 'https://images.unsplash.com/photo-1507668077129-56e32842fceb?auto=format&fit=crop&w=1000&q=85',
+        url: '/rooms/laiko-masina.jpg',
       },
       {
         match: ['banko apiplėšimas'],
-        url: 'https://images.openai.com/static-rsc-4/VR9futOk3Q8e1--K71Xcg3gTrHyWSJ0odVo72FHTVc8WnOr18FCWh4ZXYvrykLq3che6o4dDlqdQkhnLeeJUl-GZkp_6xfBrRiRvSnowhEyv4Z1SaKce21E0Hz9ruSSWZB-ySqfOxGflTJ__4D8Njd6CutmsU4Y_-diUSbuinEx3NetSB4J2AMXyfcynJPxZ?purpose=fullsize',
+        url: '/rooms/bankas.jpg',
       },
       {
         match: ['dingęs rankraštis'],
-        url: 'https://images.openai.com/static-rsc-4/OyD0IA4bCsTw4_mRZ4FoKzM0q7dBGcc1jHkp9spydZJxk3oW26WMntoz_m6pmn5XsWAmjuYzGMmg2uHE_28GfHbvXsYSt9mooHAQfMuprhm--KWIrzo1BObG3gOBk9NUoq6W_tRH6oXYf4v37SxebARbrnboLa37kwDx6fZ67mw5i366u6cBhoVBM-59s6Rm?purpose=fullsize',
+        url: '/rooms/rankrastis.jpg',
       },
       {
         match: ['faraono kapas'],
-        url: 'https://images.openai.com/static-rsc-4/YQeEoLUAkjpW74-sLL1WGXG67tPZv-6iJ370tL4L1BxKP7jgPOaVP3PcqHN_OYtXoby4ryUWapyp200DbMD4Fw-KscOgL10Krwn2WKPJQT9iCtP1gqL6r7fMdqqzhWuIPwNl3X5vGExw0q_fXEyCkm_MkSPu0n9S9CQwDZt6z2eY2kD0LfoQLOrZGP_L9FPP?purpose=fullsize',
+        url: '/rooms/faraonas.jpg',
       },
       {
         match: ['kosminė stotis gaia'],
-        url: 'https://images.openai.com/static-rsc-4/cztGN8yRqfqY7qwqOfmC4Z8xSFordNv4ybe-Yc13fkFjuNcJ3ZHL8tdUOCod9Jstv1v_9xrJay8pX1SAYAtszm9l_D5jxox13uVatocsrEJ7NnGf7swI4Lwz8pxAkOGm6cRk82Cgz8GtC9w1TL1Ughk0JO676sZAzfTWuOW7N-4J2ILtTK3_mRnmCh7TYUnI?purpose=fullsize',
+        url: '/rooms/kosmine-stotis.jpg',
       },
       {
         match: ['piratų lobis'],
-        url: 'https://images.openai.com/static-rsc-4/9hW8aWzaXE0iF25TKlTTe4E4JUVIK-A2LK0XfP7nHAQNlhy_oPBKyK9j6eef4XP6C9r4A9PBFXN7_NoeR9YqVjvc9cbAa6I3LGUVdBaNniF_WsvZ-nbDtPJrnSHYAIWGbX5YBuifieBMG1XPh-6Pyhp2jJAJzv0qm1G_LZZ3tA-l7e6MFgjeNgVhziEuoE7n?purpose=fullsize',
+        url: '/rooms/piratai.jpg',
       },
       {
         match: ['siaubo ligoninė'],
-        url: 'https://images.openai.com/static-rsc-4/uqoFVdxRoF0xTh53iGsM05cxaUi5Mo2cQ_cH2P9PgZkLph08i4t7TPJsgf6wa5bNLPnb58h8n3t--hcApyUftRoaHAveya5eor5tdvS-bXruvVgkezdWEYh2mIqT69c9RWguz9Y49BL7Otrvv5nFCCNXFqN61OrQNU2StNaAzQgIM0UuWx4EEe_mJl_vdQ3y?purpose=fullsize',
+        url: '/rooms/ligonine.jpg',
       },
       {
         match: ['sovietinis bunkeris'],
-        url: 'https://images.openai.com/static-rsc-4/8h05F1j9g9d9coQh0C7ZmGiAn1gYUOR_QY92Ljvq8Q54VF4i4pPZaLvkZO5-tQDMsdINT6GN1p0DwB0HIY7OUy6LNumbBeT5y1fujZYYkbFPmzelU12LuDXtmxc6UNtCoeQtm2_2xY0qN979bbJlBKH4KjKwm-kM3Tv70uZR0yCRb1O11NbbT_HwW5PLz91F?purpose=fullsize',
+        url: '/rooms/bunkeris.jpg',
       },
       {
         match: ['zombių laboratorija'],
-        url: 'https://images.openai.com/static-rsc-4/W5fNF_PDJX9th4C2mu9lE2IHQfW23VH7olFkSIcHi2rNge7u_DDvG59WQhJKzS7gsu9guJV5SGFnWm3yJ2NHlP5uPAW4Rc8YO3uyHlNoRj5v79WQwAQMx2QaOYdatVbEWtSwjvx8KaW9gd2UClPLlviIpUUE_Q-aoUjq595eSSN2maDVy1UsM9eEAgRiCGFd?purpose=fullsize',
+        url: '/rooms/zombiai.jpg',
       },
       {
         match: ['šerloko kabinetas'],
-        url: 'https://images.openai.com/static-rsc-4/UAAmSP09-TWItTA9E1DWQAl5aCApfm0pxvLHRUWTqlEbMRNjzaCfL6GkXtYjkiIuPSNOTGOQmKIo1lzfVdktyQ81EFNHrif2y5kixYXvKfQbvXSsabOptFa59OAuhh1XiVgO8puYklMaQ8AGuHLbvhpPbpCwkMrXMfH8zm9Kike226jW8QkNnmf9P84jQLN5?purpose=fullsize',
+        url: '/rooms/serlokas.jpg',
       },
     ]
 
@@ -769,14 +822,8 @@ function App() {
 
     if (found) return found.url
 
-    const fallbackImages = [
-      'https://images.unsplash.com/photo-1511497584788-876760111969?auto=format&fit=crop&w=1000&q=85',
-      'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=1000&q=85',
-      'https://images.unsplash.com/photo-1533158307587-828f0a76ef46?auto=format&fit=crop&w=1000&q=85',
-      'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=1000&q=85',
-    ]
-
-    return fallbackImages[index % fallbackImages.length]
+    // kambariams be savo nuotraukos (pvz., naujai sukurtiems per admin panelę)
+    return '/rooms/numatytasis.jpg'
   }
 
   const calendarYear = calendarMonth.getFullYear()
@@ -874,7 +921,7 @@ function App() {
               className={page === 'login' ? 'nav-button active' : 'nav-button'}
               onClick={() => setPage('login')}
             >
-              <span>🔑</span> Prisijungti
+              <span>🔑</span> Prisijungti / Registruotis
             </button>
           )}
         </nav>
@@ -905,7 +952,7 @@ function App() {
               {page === 'admin' && 'Valdymo skydas'}
               {page === 'gamemaster' && 'Vedėjo panelė'}
               {page === 'leaderboards' && 'Geriausi rezultatai'}
-              {page === 'login' && 'Prisijungimas'}
+              {page === 'login' && (authMode === 'register' ? 'Registracija' : 'Prisijungimas')}
             </h1>
           </div>
           <div className="topbar-status">
@@ -926,7 +973,78 @@ function App() {
           </div>
         )}
 
-        {page === 'login' && !token && (
+        {page === 'login' && !token && authMode === 'register' && (
+          <section>
+            <div className="login-card">
+              <div className="login-icon">📝</div>
+              <h2>Registracija</h2>
+              <p>Susikurkite žaidėjo paskyrą ir rezervuokite kambarius.</p>
+              <form onSubmit={register}>
+                <label htmlFor="reg-first">Vardas</label>
+                <input
+                  id="reg-first"
+                  value={registerForm.firstName}
+                  onChange={event => setRegisterForm({ ...registerForm, firstName: event.target.value })}
+                  required
+                />
+                <label htmlFor="reg-last">Pavardė</label>
+                <input
+                  id="reg-last"
+                  value={registerForm.lastName}
+                  onChange={event => setRegisterForm({ ...registerForm, lastName: event.target.value })}
+                  required
+                />
+                <label htmlFor="reg-year">Gimimo metai</label>
+                <input
+                  id="reg-year"
+                  type="number"
+                  min="1900"
+                  max={new Date().getFullYear()}
+                  value={registerForm.birthYear}
+                  onChange={event => setRegisterForm({ ...registerForm, birthYear: event.target.value })}
+                  required
+                />
+                <label htmlFor="reg-email">El. paštas</label>
+                <input
+                  id="reg-email"
+                  type="email"
+                  value={registerForm.email}
+                  onChange={event => setRegisterForm({ ...registerForm, email: event.target.value })}
+                  required
+                />
+                <label htmlFor="reg-pass">Slaptažodis (bent 6 simboliai)</label>
+                <input
+                  id="reg-pass"
+                  type="password"
+                  minLength={6}
+                  value={registerForm.password}
+                  onChange={event => setRegisterForm({ ...registerForm, password: event.target.value })}
+                  required
+                />
+                <label htmlFor="reg-pass2">Pakartokite slaptažodį</label>
+                <input
+                  id="reg-pass2"
+                  type="password"
+                  value={registerForm.password2}
+                  onChange={event => setRegisterForm({ ...registerForm, password2: event.target.value })}
+                  required
+                />
+                <button className="primary-button full-button" disabled={loading}>
+                  {loading ? 'Kuriama paskyra...' : 'Registruotis'}
+                </button>
+              </form>
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => { setAuthMode('login'); setMessage('') }}
+              >
+                Jau turite paskyrą? Prisijunkite
+              </button>
+            </div>
+          </section>
+        )}
+
+        {page === 'login' && !token && authMode === 'login' && (
           <section>
             <div className="login-card">
               <div className="login-icon">🔑</div>
@@ -956,6 +1074,13 @@ function App() {
                   {loading ? 'Jungiamasi...' : 'Prisijungti'}
                 </button>
               </form>
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => { setAuthMode('register'); setMessage('') }}
+              >
+                Neturite paskyros? Registruokitės
+              </button>
               <small>Vartotojas: zaidejas@uzrakinti.lt / demo123<br/>Administratorius: admin@uzrakinti.lt<br/>Vedėjas: gm@uzrakinti.lt</small>
             </div>
           </section>
@@ -1002,11 +1127,11 @@ function App() {
               <p className="empty">Kambarių kol kas nėra arba nepavyko jų įkelti.</p>
             ) : (
               <div className="room-grid">
-                {filteredRooms.map((room, idx) => (
+                {filteredRooms.map(room => (
                   <article className="room-card" key={room.id}>
                     <div className="room-image">
                       <img
-                        src={roomImage(room, idx)}
+                        src={roomImage(room)}
                         alt={`Kambario „${room.name}“ nuotrauka`}
                         onError={event => {
                           event.currentTarget.style.display = 'none'
