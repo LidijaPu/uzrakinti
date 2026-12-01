@@ -67,6 +67,23 @@ function App() {
   const [hintsLoaded, setHintsLoaded] = useState(true) // redaguojant – ar pavyko gauti esamas užuominas
   const [adminRooms, setAdminRooms] = useState([])
 
+  // Nuolaidos kodas ir dovanų kuponas rezervacijoje
+  const [promoCode, setPromoCode] = useState('')
+  const [promoInfo, setPromoInfo] = useState(null) // { code, discountPct }
+  const [voucherCode, setVoucherCode] = useState('')
+  const [voucherInfo, setVoucherInfo] = useState(null) // { code, remaining }
+
+  // Profilis ir pasiekimai
+  const [profile, setProfile] = useState(null)
+  const [achievements, setAchievements] = useState([])
+
+  // Atsiliepimai
+  const [reviewBooking, setReviewBooking] = useState(null) // rezervacija, kuriai rašomas atsiliepimas
+  const [reviewRating, setReviewRating] = useState(5)
+  const [reviewText, setReviewText] = useState('')
+  const [reviewedIds, setReviewedIds] = useState([])
+  const [roomReviews, setRoomReviews] = useState([])
+
   // Vadovo ataskaitos
   const [reportKey, setReportKey] = useState('revenue')
   const [reportFrom, setReportFrom] = useState(
@@ -662,6 +679,11 @@ function App() {
     setAvailability([])
     setMessage('')
     setSuccessBooking(null)
+    setPromoCode('')
+    setPromoInfo(null)
+    setVoucherCode('')
+    setVoucherInfo(null)
+    loadRoomReviews(room.id)
     await loadAvailability(room, date)
   }
 
@@ -728,6 +750,8 @@ function App() {
         body: JSON.stringify({
           roomId: selectedRoom.id,
           startAt: selectedSlot,
+          promoCode: promoInfo ? promoInfo.code : null,
+          voucherCode: voucherInfo ? voucherInfo.code : null,
         }),
       })
 
@@ -735,10 +759,17 @@ function App() {
         roomName: selectedRoom.name,
         startAt: selectedSlot,
         players: playerCount,
+        basePrice: result.basePrice,
         totalPrice: result.totalPrice,
+        paidByVoucher: result.paidByVoucher,
+        toPayByCard: result.toPayByCard,
       })
 
       setSelectedSlot(null)
+      setPromoCode('')
+      setPromoInfo(null)
+      setVoucherCode('')
+      setVoucherInfo(null)
       await loadBookings()
       await loadAvailability(selectedRoom, date)
     } catch (error) {
@@ -746,6 +777,104 @@ function App() {
       await loadAvailability(selectedRoom, date)
     } finally {
       setLoading(false)
+    }
+  }
+
+  // --- Nuolaidos kodas ir kuponas ---
+  async function checkPromo() {
+    setPromoInfo(null)
+    if (!promoCode.trim()) return
+    try {
+      const data = await request('/promo/validate', {
+        method: 'POST',
+        body: JSON.stringify({ code: promoCode.trim() }),
+      })
+      setPromoInfo(data)
+      setMessage('')
+    } catch (error) {
+      setMessage(error.message)
+    }
+  }
+
+  async function checkVoucher() {
+    setVoucherInfo(null)
+    if (!voucherCode.trim()) return
+    try {
+      const data = await request(`/vouchers/${encodeURIComponent(voucherCode.trim())}`)
+      if (data.expired) {
+        setMessage('Kupono galiojimas pasibaigęs.')
+        return
+      }
+      setVoucherInfo(data)
+      setMessage('')
+    } catch (error) {
+      setMessage(error.message)
+    }
+  }
+
+  // Kaina su nuolaida ir kuponu (tik rodymui – galutinę kainą apskaičiuoja backend'as)
+  function estimatePrice() {
+    let price = Number(selectedRoom?.pricePerPlayer || 0) * Number(players)
+    if (promoInfo) price = price * (100 - promoInfo.discountPct) / 100
+    const byVoucher = voucherInfo ? Math.min(Number(voucherInfo.remaining), price) : 0
+    return { price, byVoucher, toPay: price - byVoucher }
+  }
+
+  // --- Profilis ---
+  async function loadProfile() {
+    try {
+      const [p, a] = await Promise.all([request('/me/profile'), request('/me/achievements')])
+      setProfile(p)
+      setAchievements(Array.isArray(a) ? a : [])
+    } catch (error) {
+      setMessage(error.message)
+    }
+  }
+
+  async function downloadMyData() {
+    try {
+      const response = await fetch(`${API}/me/export`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (!response.ok) throw new Error('Nepavyko atsisiųsti duomenų.')
+      const blob = await response.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'uzrakinti-mano-duomenys.json'
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      setMessage(error.message)
+    }
+  }
+
+  // --- Atsiliepimai ---
+  async function loadRoomReviews(roomId) {
+    try {
+      const data = await request(`/rooms/${roomId}/reviews?limit=10`)
+      setRoomReviews(Array.isArray(data) ? data : [])
+    } catch {
+      setRoomReviews([])
+    }
+  }
+
+  async function submitReview(event) {
+    event.preventDefault()
+    try {
+      await request('/reviews', {
+        method: 'POST',
+        body: JSON.stringify({ bookingId: reviewBooking.id, rating: reviewRating, text: reviewText }),
+      })
+      setMessage('Ačiū! Atsiliepimas išsaugotas.')
+      setReviewedIds(ids => [...ids, reviewBooking.id])
+      setReviewBooking(null)
+      setReviewText('')
+      setReviewRating(5)
+    } catch (error) {
+      // 409 – jau rašyta: pažymime, kad mygtukas nebebūtų rodomas
+      if (error.message.includes('jau parašėte')) setReviewedIds(ids => [...ids, reviewBooking.id])
+      setMessage(error.message)
     }
   }
 
@@ -967,6 +1096,18 @@ function App() {
             </button>
           )}
 
+          {token && userRole === 'player' && (
+            <button
+              className={page === 'profile' ? 'nav-button active' : 'nav-button'}
+              onClick={() => {
+                setPage('profile')
+                loadProfile()
+              }}
+            >
+              <span>👤</span> Profilis
+            </button>
+          )}
+
           {(userRole === 'manager' || userRole === 'admin') && (
             <button
               className={page === 'reports' ? 'nav-button active' : 'nav-button'}
@@ -1023,6 +1164,7 @@ function App() {
               {page === 'gamemaster' && 'Vedėjo panelė'}
               {page === 'leaderboards' && 'Geriausi rezultatai'}
               {page === 'reports' && 'Ataskaitos'}
+              {page === 'profile' && 'Mano profilis'}
               {page === 'login' && (authMode === 'register' ? 'Registracija' : 'Prisijungimas')}
             </h1>
           </div>
@@ -1339,9 +1481,57 @@ function App() {
                   <p><strong>Data:</strong> {formatDate(date)}</p>
                   <p><strong>Laikas:</strong> {formatTime(selectedSlot)}</p>
                   <p><strong>Žaidėjai:</strong> {players}</p>
+                  {token && (
+                    <div className="code-fields">
+                      <label htmlFor="promo-code">Nuolaidos kodas</label>
+                      <div className="code-row">
+                        <input
+                          id="promo-code"
+                          value={promoCode}
+                          placeholder="pvz. RUDUO20"
+                          onChange={event => {
+                            setPromoCode(event.target.value)
+                            setPromoInfo(null)
+                          }}
+                        />
+                        <button type="button" className="secondary-button" onClick={checkPromo}>
+                          Taikyti
+                        </button>
+                      </div>
+                      {promoInfo && <p className="code-ok">✓ Nuolaida {promoInfo.discountPct} %</p>}
+
+                      <label htmlFor="voucher-code">Dovanų kuponas</label>
+                      <div className="code-row">
+                        <input
+                          id="voucher-code"
+                          value={voucherCode}
+                          placeholder="pvz. DOVANA-2026"
+                          onChange={event => {
+                            setVoucherCode(event.target.value)
+                            setVoucherInfo(null)
+                          }}
+                        />
+                        <button type="button" className="secondary-button" onClick={checkVoucher}>
+                          Taikyti
+                        </button>
+                      </div>
+                      {voucherInfo && <p className="code-ok">✓ Kupono likutis {Number(voucherInfo.remaining).toFixed(2)} €</p>}
+                    </div>
+                  )}
+
+                  {(promoInfo || voucherInfo) && (
+                    <p className="old-price">
+                      Be nuolaidų: {(Number(selectedRoom.pricePerPlayer) * Number(players)).toFixed(2)} €
+                    </p>
+                  )}
                   <p className="summary-price">
-                    Kaina: {(Number(selectedRoom.pricePerPlayer) * Number(players)).toFixed(2)} €
+                    Kaina: {estimatePrice().price.toFixed(2)} €
                   </p>
+                  {voucherInfo && (
+                    <p className="booking-description">
+                      Iš kupono: {estimatePrice().byVoucher.toFixed(2)} €, mokėti kortele: {estimatePrice().toPay.toFixed(2)} €
+                    </p>
+                  )}
 
                   <button
                     className="primary-button confirm-button"
@@ -1364,6 +1554,67 @@ function App() {
                 </div>
               )}
             </div>
+
+            <div className="booking-box reviews-box">
+              <h3>
+                Atsiliepimai
+                {selectedRoom.rating?.count > 0 && (
+                  <span className="rating-avg"> ★ {selectedRoom.rating.avg} ({selectedRoom.rating.count})</span>
+                )}
+              </h3>
+              {roomReviews.length === 0 ? (
+                <p className="empty">Atsiliepimų dar nėra.</p>
+              ) : (
+                roomReviews.map(review => (
+                  <div key={review.id} className="review-item">
+                    <p className="review-head">
+                      <span className="stars">{'★'.repeat(review.rating)}{'☆'.repeat(5 - review.rating)}</span>
+                      {' '}{review.author || 'Žaidėjas'} · {new Date(review.createdAt).toLocaleDateString('lt-LT')}
+                    </p>
+                    {review.text && <p>{review.text}</p>}
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+        )}
+
+        {page === 'profile' && token && (
+          <section>
+            <div className="section-intro">
+              <div>
+                <h2>{profile ? `${profile.firstName} ${profile.lastName}` : 'Mano profilis'}</h2>
+                <p>{profile?.email}</p>
+              </div>
+              <button className="primary-button" onClick={downloadMyData}>
+                ⬇ Atsisiųsti mano duomenis
+              </button>
+            </div>
+
+            {profile && (
+              <div className="profile-stats">
+                <div><strong>{profile.stats.games}</strong><span>sužaista žaidimų</span></div>
+                <div><strong>{profile.stats.escapes}</strong><span>sėkmingų pabėgimų</span></div>
+                <div><strong>{profile.stats.distinctRooms}</strong><span>skirtingų kambarių</span></div>
+              </div>
+            )}
+
+            <h3 className="profile-subtitle">Pasiekimai</h3>
+            {achievements.length === 0 ? (
+              <p className="empty">Pasiekimų dar neturite – jie suteikiami po žaidimų.</p>
+            ) : (
+              <div className="achievements">
+                {achievements.map(a => (
+                  <div key={a.code} className="achievement">
+                    <span className="achievement-icon">🏆</span>
+                    <div>
+                      <strong>{a.title}</strong>
+                      <small>{new Date(a.earnedAt).toLocaleDateString('lt-LT')}</small>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         )}
 
@@ -1506,6 +1757,40 @@ function App() {
                   </button>
                 </div>
 
+                {reviewBooking && (
+                  <form className="booking-box review-form" onSubmit={submitReview}>
+                    <h3>Atsiliepimas: {roomName(reviewBooking.roomId)}</h3>
+                    <p className="booking-description">
+                      Žaidimas {new Date(reviewBooking.startAt).toLocaleString('lt-LT')}. Atsiliepimą galima parašyti tik vieną kartą.
+                    </p>
+                    <div className="star-picker">
+                      {[1, 2, 3, 4, 5].map(n => (
+                        <button
+                          type="button"
+                          key={n}
+                          className={n <= reviewRating ? 'star active' : 'star'}
+                          onClick={() => setReviewRating(n)}
+                          aria-label={`${n} žvaigždutės`}
+                        >
+                          ★
+                        </button>
+                      ))}
+                    </div>
+                    <textarea
+                      value={reviewText}
+                      maxLength={2000}
+                      placeholder="Kaip patiko kambarys?"
+                      onChange={event => setReviewText(event.target.value)}
+                    />
+                    <div className="code-row">
+                      <button type="submit" className="primary-button">Išsaugoti</button>
+                      <button type="button" className="secondary-button" onClick={() => setReviewBooking(null)}>
+                        Atšaukti
+                      </button>
+                    </div>
+                  </form>
+                )}
+
                 <div className="table-wrap">
                   <table>
                     <thead>
@@ -1531,6 +1816,8 @@ function App() {
                                 ? 'Patvirtinta'
                                 : booking.status === 'cancelled'
                                 ? 'Atšaukta'
+                                : booking.status === 'completed'
+                                ? 'Įvykusi'
                                 : booking.status}
                             </span>
                           </td>
@@ -1541,6 +1828,18 @@ function App() {
                                 onClick={() => cancelBooking(booking.id)}
                               >
                                 Atšaukti
+                              </button>
+                            )}
+                            {booking.status === 'completed' && !reviewedIds.includes(booking.id) && (
+                              <button
+                                className="secondary-button small-button"
+                                onClick={() => {
+                                  setReviewBooking(booking)
+                                  setReviewRating(5)
+                                  setReviewText('')
+                                }}
+                              >
+                                Įvertinti
                               </button>
                             )}
                           </td>
@@ -2153,8 +2452,14 @@ function App() {
               <p><strong>Data:</strong> {new Date(successBooking.startAt).toLocaleDateString('lt-LT')}</p>
               <p><strong>Laikas:</strong> {formatTime(successBooking.startAt)}</p>
               <p><strong>Žaidėjai:</strong> {successBooking.players}</p>
+              {successBooking.basePrice !== successBooking.totalPrice && (
+                <p><strong>Be nuolaidos:</strong> {Number(successBooking.basePrice).toFixed(2)} €</p>
+              )}
+              {successBooking.paidByVoucher > 0 && (
+                <p><strong>Apmokėta kuponu:</strong> {Number(successBooking.paidByVoucher).toFixed(2)} €</p>
+              )}
               <p className="summary-price">
-                Iš viso: {successBooking.totalPrice} €
+                Iš viso: {Number(successBooking.totalPrice).toFixed(2)} €
               </p>
             </div>
 
