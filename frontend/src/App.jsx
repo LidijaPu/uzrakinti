@@ -3,6 +3,27 @@ import './App.css'
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 
+// Vadovo ataskaitos (ClickHouse, rezultatai cache'uojami Redis 10 min.)
+const REPORTS = [
+  { key: 'revenue', label: 'Pajamos pagal filialą (mėnesiais)', path: '/reports/revenue', extra: '&granularity=month' },
+  { key: 'escape-rate', label: 'Pabėgimo procentas pagal kambarį', path: '/reports/escape-rate' },
+  { key: 'hints', label: 'Užuominų naudojimas', path: '/reports/hints' },
+  { key: 'funnel', label: 'Konversijos piltuvėlis', path: '/reports/funnel' },
+  { key: 'loyalty', label: 'Klientų lojalumas', path: '/reports/loyalty' },
+  { key: 'age-groups', label: 'Aktyvumas pagal amžiaus grupes', path: '/reports/age-groups' },
+  { key: 'searches', label: 'Populiariausios paieškos', path: '/reports/searches' },
+]
+
+const REPORT_COLUMNS = {
+  period: 'Laikotarpis', locationId: 'Filialas', revenue: 'Pajamos, €', bookings: 'Rezervacijos',
+  room: 'Kambarys', games: 'Žaidimai', escapes: 'Pabėgo', escapePct: 'Pabėgimo %',
+  avgEscapeMin: 'Vid. laikas, min', avgHints: 'Vid. užuominų', hintId: 'Užuomina',
+  used: 'Panaudota kartų', avgMinute: 'Vid. minutė', step: 'Žingsnis', users: 'Vartotojai',
+  pctOfFirst: '% nuo pirmo žingsnio', bucket: 'Rezervavo kartų', customers: 'Klientai',
+  ageGroup: 'Amžiaus grupė', q: 'Paieškos frazė', searches: 'Paieškų', zeroResults: 'Be rezultatų',
+  avgResults: 'Vid. rezultatų',
+}
+
 function App() {
   const [page, setPage] = useState('rooms')
   const [rooms, setRooms] = useState([])
@@ -45,6 +66,15 @@ function App() {
   const [editingRoom, setEditingRoom] = useState(null)
   const [hintsLoaded, setHintsLoaded] = useState(true) // redaguojant – ar pavyko gauti esamas užuominas
   const [adminRooms, setAdminRooms] = useState([])
+
+  // Vadovo ataskaitos
+  const [reportKey, setReportKey] = useState('revenue')
+  const [reportFrom, setReportFrom] = useState(
+    new Date(new Date().getFullYear() - 1, new Date().getMonth(), new Date().getDate()).toLocaleDateString('en-CA')
+  )
+  const [reportTo, setReportTo] = useState(new Date().toLocaleDateString('en-CA'))
+  const [reportRows, setReportRows] = useState([])
+  const [reportMs, setReportMs] = useState(null)
 
   // Filialų (Locations) valdymas adminui
   const [showLocationForm, setShowLocationForm] = useState(false)
@@ -135,6 +165,32 @@ function App() {
     } catch (error) {
       console.error('Nepavyko užkrauti vietų:', error)
     }
+  }
+
+  async function loadReport() {
+    const report = REPORTS.find(r => r.key === reportKey)
+    if (locations.length === 0) loadLocations() // filialų pavadinimams lentelėje
+    setLoading(true)
+    setMessage('')
+    try {
+      // Laikas matuojamas, kad demo būtų matyti Redis cache: antra užklausa greitesnė
+      const started = performance.now()
+      const data = await request(`${report.path}?date_from=${reportFrom}&date_to=${reportTo}${report.extra || ''}`)
+      setReportMs(Math.round(performance.now() - started))
+      setReportRows(Array.isArray(data) ? data : [])
+    } catch (error) {
+      setMessage(error.message)
+      setReportRows([])
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  function formatReportValue(column, value) {
+    if (column === 'locationId') return locations.find(l => l.id === value)?.name || value
+    if (column === 'period') return String(value).slice(0, 10)
+    if (typeof value === 'number' && !Number.isInteger(value)) return value.toFixed(2)
+    return value
   }
 
   // --- Filialų valdymas ---
@@ -569,6 +625,8 @@ function App() {
       setPage('admin')
     } else if (type === 'gameMaster') {
       setPage('gamemaster')
+    } else if (type === 'manager') {
+      setPage('reports')
     } else {
       setPage('bookings')
     }
@@ -909,6 +967,18 @@ function App() {
             </button>
           )}
 
+          {(userRole === 'manager' || userRole === 'admin') && (
+            <button
+              className={page === 'reports' ? 'nav-button active' : 'nav-button'}
+              onClick={() => {
+                setPage('reports')
+                loadLocations()
+              }}
+            >
+              <span>📊</span> Ataskaitos
+            </button>
+          )}
+
           <button
             className={page === 'leaderboards' ? 'nav-button active' : 'nav-button'}
             onClick={() => setPage('leaderboards')}
@@ -952,6 +1022,7 @@ function App() {
               {page === 'admin' && 'Valdymo skydas'}
               {page === 'gamemaster' && 'Vedėjo panelė'}
               {page === 'leaderboards' && 'Geriausi rezultatai'}
+              {page === 'reports' && 'Ataskaitos'}
               {page === 'login' && (authMode === 'register' ? 'Registracija' : 'Prisijungimas')}
             </h1>
           </div>
@@ -1081,7 +1152,7 @@ function App() {
               >
                 Neturite paskyros? Registruokitės
               </button>
-              <small>Vartotojas: zaidejas@uzrakinti.lt / demo123<br/>Administratorius: admin@uzrakinti.lt<br/>Vedėjas: gm@uzrakinti.lt</small>
+              <small>Vartotojas: zaidejas@uzrakinti.lt / demo123<br/>Administratorius: admin@uzrakinti.lt<br/>Vedėjas: gm@uzrakinti.lt<br/>Vadovas: vadovas@uzrakinti.lt</small>
             </div>
           </section>
         )}
@@ -1293,6 +1364,56 @@ function App() {
                 </div>
               )}
             </div>
+          </section>
+        )}
+
+        {page === 'reports' && (userRole === 'manager' || userRole === 'admin') && (
+          <section>
+            <div className="section-intro">
+              <div>
+                <h2>Ataskaitos</h2>
+                <p>Duomenys iš ClickHouse, rezultatai 10 min. laikomi Redis cache.</p>
+              </div>
+              {reportMs !== null && <span className="count-label">Atsakymas per {reportMs} ms</span>}
+            </div>
+
+            <div className="filters report-filters">
+              <select value={reportKey} onChange={event => setReportKey(event.target.value)}>
+                {REPORTS.map(r => (
+                  <option key={r.key} value={r.key}>{r.label}</option>
+                ))}
+              </select>
+              <input type="date" value={reportFrom} onChange={event => setReportFrom(event.target.value)} />
+              <input type="date" value={reportTo} onChange={event => setReportTo(event.target.value)} />
+              <button className="primary-button" onClick={loadReport} disabled={loading}>
+                Rodyti
+              </button>
+            </div>
+
+            {reportRows.length > 0 ? (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      {Object.keys(reportRows[0]).filter(c => c !== 'roomId').map(c => (
+                        <th key={c}>{REPORT_COLUMNS[c] || c}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reportRows.map((row, i) => (
+                      <tr key={i}>
+                        {Object.keys(reportRows[0]).filter(c => c !== 'roomId').map(c => (
+                          <td key={c}>{formatReportValue(c, row[c])}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="empty">Pasirinkite ataskaitą ir paspauskite „Rodyti“.</p>
+            )}
           </section>
         )}
 

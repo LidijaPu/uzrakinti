@@ -948,3 +948,19 @@ td {
   text-decoration: underline;
   font: inherit;
 }
+
+/* Vadovo ataskaitos */
+.report-filters {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.report-filters input {
+  background: #1e293b;
+  border: 1px solid #475569;
+  color: #fff;
+  border-radius: 8px;
+  padding: 10px 13px;
+  outline: none;
+  color-scheme: dark;
+}

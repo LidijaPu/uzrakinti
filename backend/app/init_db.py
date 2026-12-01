@@ -105,11 +105,6 @@ VALIDATORS: dict[str, dict] = {
         "properties": {"roomId": OID, "bookingId": OID, "userId": OID, "text": STR, "createdAt": DATE,
                        "rating": {"bsonType": "int", "minimum": 1, "maximum": 5}},
     },
-    "staff_shifts": {
-        "bsonType": "object",
-        "required": ["staffId", "locationId", "from", "to"],
-        "properties": {"staffId": OID, "locationId": OID, "from": DATE, "to": DATE},
-    },
     "vouchers": {
         "bsonType": "object",
         "required": ["code", "value", "remaining", "expiresAt"],
@@ -155,7 +150,6 @@ INDEXES: dict[str, list[IndexModel]] = {
         IndexModel([("bookingId", ASCENDING), ("userId", ASCENDING)], unique=True),
         IndexModel([("roomId", ASCENDING), ("createdAt", DESCENDING)]),
     ],
-    "staff_shifts": [IndexModel([("locationId", ASCENDING), ("from", ASCENDING)])],
     "vouchers": [IndexModel([("code", ASCENDING)], unique=True)],
     "promo_codes": [IndexModel([("code", ASCENDING)], unique=True)],
 }
