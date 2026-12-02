@@ -948,3 +948,188 @@ td {
   text-decoration: underline;
   font: inherit;
 }
+
+/* Vadovo ataskaitos */
+.report-filters {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.report-filters input {
+  background: #1e293b;
+  border: 1px solid #475569;
+  color: #fff;
+  border-radius: 8px;
+  padding: 10px 13px;
+  outline: none;
+  color-scheme: dark;
+}
+
+/* Nuolaidos kodas ir kuponas */
+.code-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0;
+}
+
+.code-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.code-row input {
+  flex: 1;
+  background: #1e293b;
+  border: 1px solid #475569;
+  color: #fff;
+  border-radius: 8px;
+  padding: 9px 12px;
+  outline: none;
+}
+
+.code-ok {
+  color: #6ee7b7;
+  font-size: 13px;
+  margin: 0;
+}
+
+.old-price {
+  color: #94a3b8;
+  text-decoration: line-through;
+  margin: 8px 0 0;
+}
+
+/* Atsiliepimai */
+.reviews-box h3 .rating-avg {
+  color: #fbbf24;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.review-item {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.review-item:last-child {
+  border-bottom: none;
+}
+
+.review-item p {
+  margin: 4px 0;
+  color: #e2e8f0;
+}
+
+.review-head {
+  font-size: 13px;
+  color: #94a3b8 !important;
+}
+
+.stars {
+  color: #fbbf24;
+  letter-spacing: 1px;
+}
+
+.review-form {
+  margin-bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.review-form textarea {
+  min-height: 90px;
+  background: #1e293b;
+  border: 1px solid #475569;
+  color: #fff;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font: inherit;
+  resize: vertical;
+}
+
+.star-picker {
+  display: flex;
+  gap: 4px;
+}
+
+.star {
+  background: none;
+  border: none;
+  font-size: 28px;
+  color: #475569;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.star.active {
+  color: #fbbf24;
+}
+
+.small-button {
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+/* Profilis */
+.profile-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-bottom: 24px;
+}
+
+.profile-stats div {
+  background: #1e293b;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.profile-stats strong {
+  font-size: 28px;
+  color: #fff;
+}
+
+.profile-stats span {
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.profile-subtitle {
+  margin: 10px 0 12px;
+}
+
+.achievements {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.achievement {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  background: #1e293b;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.achievement-icon {
+  font-size: 24px;
+}
+
+.achievement div {
+  display: flex;
+  flex-direction: column;
+}
+
+.achievement small {
+  color: #94a3b8;
+}
